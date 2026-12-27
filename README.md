@@ -302,11 +302,49 @@ $env:EAM_AGENT_API_KEY = "<raw agent key>"
 | `EAM_AGENT_CA_FILE` | default trust store | PEM file used to verify the server's certificate. |
 | `EAM_AGENT_INTERVAL_SECONDS` | `60` | From 10 to 240. |
 
-For development against the local Java app, `scripts\run-agent-dev.ps1 [-Once] [-KeyFile <path>]` reads the key from the Java repository's key file.
+For development against the local Java app, `scripts\run-agent-dev.ps1 [-Once] [-KeyFile <path>]` reads the key from the Java repository's key file. With `-Collector` it goes through the collector below instead.
 
 Exit codes: `0` success or Ctrl+C, `1` stopped by an error, `2` invalid configuration, `130` Ctrl+C with `--once`.
 
 Run the tests with `pip install -r requirements-dev.txt`, then `python -m pytest`.
+
+## V3 — Collector (in development)
+
+`collector/` is an HTTPS service between the agents and the Java app. It checks the agents' key, stores every sample in SQLite and relays the request to Java, so the history stays available while Java is down. It has no dashboard yet and uses Flask's built-in server, which is for the lab only.
+
+```
+agent --HTTPS + key A--> collector 192.168.56.1:5001 --HTTP + key B--> Java 127.0.0.1:8080
+```
+
+First run, with the Java app started by its `scripts\run-with-agent-key.ps1`:
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.venv\Scripts\python.exe scripts\make_lab_cert.py
+powershell -ExecutionPolicy Bypass -File scripts\run-collector-dev.ps1            # terminal 1
+powershell -ExecutionPolicy Bypass -File scripts\run-agent-dev.ps1 -Collector     # terminal 2
+```
+
+- `make_lab_cert.py` writes `certs\ca.pem`, `certs\server.pem` and `certs\server.key`, valid for 365 days. Copy only `ca.pem` to other agents and set `EAM_AGENT_CA_FILE` to it. The CA's private key is never saved, so renewing (`--force`) creates a new CA and `ca.pem` must be copied again.
+- `run-collector-dev.ps1` creates key A on first use in `collector-agent-key.private.json` and reads key B from the Java repository's key file.
+
+**Firewall:** agents on the lab network need inbound port 5001. Allow only that network, in an elevated PowerShell. If Windows asks whether to allow Python when the collector starts, choose Cancel, because that rule would be much wider:
+
+```powershell
+New-NetFirewallRule -DisplayName "Endpoint collector (lab)" -Direction Inbound -Action Allow -Protocol TCP -LocalAddress 192.168.56.1 -LocalPort 5001 -RemoteAddress 192.168.56.0/24
+```
+
+| Variable | Default | Notes |
+|---|---|---|
+| `EAM_COLLECTOR_AGENT_KEY_SHA256` | unset | SHA-256 hex of key A. Unset or malformed: every request gets `401`, and agents that get it stop. |
+| `EAM_COLLECTOR_JAVA_API_KEY` | required | Raw key B. Must differ from key A. Never logged. |
+| `EAM_COLLECTOR_HOST`, `EAM_COLLECTOR_PORT` | `192.168.56.1`, `5001` | One specific IP address; wildcards are refused. |
+| `EAM_COLLECTOR_CERT_FILE`, `EAM_COLLECTOR_KEY_FILE` | `certs\server.pem`, `certs\server.key` | |
+| `EAM_COLLECTOR_DB_FILE` | `data\collector.db` | Tables `endpoints`, `telemetry` and `incidents`. |
+| `EAM_COLLECTOR_JAVA_URL` | `http://127.0.0.1:8080` | `https` is required for every host except this PC. |
+| `EAM_COLLECTOR_RETENTION_DAYS` | `30` | Older telemetry is deleted at startup and daily. From 1 to 3650. |
+
+If Java gives no usable answer, the agent gets `503 UPSTREAM_UNAVAILABLE` and the stored sample is marked `UNAVAILABLE`. That includes Java rejecting key B, which the collector logs as an error. Exit codes: `0` Ctrl+C, `1` stopped by an error, `2` invalid configuration.
 
 ## Current Limitations
 
