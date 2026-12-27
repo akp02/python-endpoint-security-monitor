@@ -1,5 +1,6 @@
 """HTTP client for the agent API (the Java app now, the Flask collector later)."""
 
+import ssl
 from dataclasses import dataclass, field
 
 import requests
@@ -15,6 +16,10 @@ class ServerUnavailable(Exception):
     """No usable answer: connection error, timeout or broken response. Worth retrying."""
 
 
+class ServerNotTrusted(Exception):
+    """The server's certificate can't be verified, so nothing was sent. Not worth retrying."""
+
+
 @dataclass(frozen=True)
 class ApiResponse:
     status: int
@@ -25,13 +30,16 @@ class ApiResponse:
 
 
 class ApiClient:
-    def __init__(self, server_url, api_key, timeout=(CONNECT_TIMEOUT_SECONDS, READ_TIMEOUT_SECONDS)):
+    def __init__(
+        self, server_url, api_key, ca_file=None, timeout=(CONNECT_TIMEOUT_SECONDS, READ_TIMEOUT_SECONDS)
+    ):
         self._server_url = server_url
         self._api_key = api_key
         self._timeout = timeout
         self._session = requests.Session()
         # Ignore proxy variables, .netrc and the like, so the key only goes to the server.
         self._session.trust_env = False
+        self._session.verify = ca_file or True  # certificates are always verified
         self._session.headers["X-API-Key"] = api_key
 
     def enroll(self, body):
@@ -47,7 +55,16 @@ class ApiClient:
                 self._server_url + path, json=body, timeout=self._timeout, allow_redirects=False
             )
         except requests.RequestException as error:
+            # SSLError is a ConnectionError, so look for a failed verification first.
+            reason = _verification_failure(error)
+            if reason:
+                raise ServerNotTrusted(
+                    f"The server's certificate could not be verified ({reason}). "
+                    "Check EAM_AGENT_CA_FILE, the host in EAM_AGENT_SERVER_URL and this PC's clock."
+                ) from None
             raise ServerUnavailable(type(error).__name__) from None
+        except OSError:  # requests raises it when the CA file has disappeared
+            raise ServerNotTrusted("The certificate file (EAM_AGENT_CA_FILE) can't be read.") from None
         return self._parse(response)
 
     def _parse(self, response):
@@ -76,3 +93,12 @@ class ApiClient:
             return ""
         text = value.replace(self._api_key, "[key]")
         return "".join(c if c.isprintable() else " " for c in text)[:MAX_TEXT_LENGTH]
+
+
+def _verification_failure(error):
+    """The reason if a certificate check caused this error, or None."""
+    while error is not None:
+        if isinstance(error, ssl.SSLCertVerificationError):
+            return error.verify_message
+        error = error.__cause__ or error.__context__
+    return None

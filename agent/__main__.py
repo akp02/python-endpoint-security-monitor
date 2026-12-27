@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timezone
 
 from agent import AGENT_VERSION
-from agent.api_client import ApiClient
+from agent.api_client import ApiClient, ServerNotTrusted
 from agent.config import ConfigError, load_config
 from agent.health import HealthCollector, local_ip_address
 from agent.identity import IdentityError, read_identity
@@ -49,7 +49,7 @@ def _run(config, once, wait):
 
     try:
         agent = Agent(
-            client=ApiClient(config.server_url, config.api_key),
+            client=ApiClient(config.server_url, config.api_key, config.ca_file),
             identity=read_identity(),
             collect_health=HealthCollector(now, wait).collect,
             get_ip_address=lambda: local_ip_address(config.server_url),
@@ -63,7 +63,7 @@ def _run(config, once, wait):
             agent.run_once()
         else:
             agent.run_forever()
-    except (AgentStopped, IdentityError) as error:
+    except (AgentStopped, IdentityError, ServerNotTrusted) as error:
         log.error("Agent stopped: %s", error)
         return EXIT_STOPPED
     except Exception:
