@@ -284,6 +284,30 @@ The Endpoint Security Monitor performs rule-based security checks to identify po
 Security findings are heuristic indicators that may require further investigation. A flagged process or port does not necessarily indicate malicious activity.
 
 
+## V3 — Endpoint Agent (in development)
+
+`agent/` is a separate program that enrolls this PC with the Enterprise Asset Manager server and sends a health check-in (CPU, memory, disk, uptime) at every interval. It doesn't detect security events yet. The V2 dashboard doesn't need it and works as before.
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements-agent.txt
+$env:EAM_AGENT_API_KEY = "<raw agent key>"
+.venv\Scripts\python.exe -m agent          # runs until Ctrl+C
+.venv\Scripts\python.exe -m agent --once   # one check-in; exit code 0 only if it succeeded
+```
+
+| Variable | Default | Notes |
+|---|---|---|
+| `EAM_AGENT_API_KEY` | required | Raw agent API key. Never logged. |
+| `EAM_AGENT_SERVER_URL` | `http://127.0.0.1:8080` | `https` is required for every host except this PC. |
+| `EAM_AGENT_CA_FILE` | default trust store | PEM file used to verify the server's certificate. |
+| `EAM_AGENT_INTERVAL_SECONDS` | `60` | From 10 to 240. |
+
+For development against the local Java app, `scripts\run-agent-dev.ps1 [-Once] [-KeyFile <path>]` reads the key from the Java repository's key file.
+
+Exit codes: `0` success or Ctrl+C, `1` stopped by an error, `2` invalid configuration, `130` Ctrl+C with `--once`.
+
+Run the tests with `pip install -r requirements-dev.txt`, then `python -m pytest`.
+
 ## Current Limitations
 
 - The dashboard monitors the local machine rather than remote endpoints.
