@@ -20,3 +20,8 @@ Thumbs.db
 # PyInstaller generated files
 build/
 dist/
+
+# V3 collector: database, certificates and key files
+/data/
+/certs/
+*.private.json

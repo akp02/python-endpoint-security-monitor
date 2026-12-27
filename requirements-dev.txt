@@ -1,3 +1,5 @@
 -r requirements-agent.txt
+-r requirements-collector.txt
 pytest==9.2.0
 trustme==1.2.1
+cryptography==51.0.1
