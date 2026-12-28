@@ -302,11 +302,61 @@ $env:EAM_AGENT_API_KEY = "<raw agent key>"
 | `EAM_AGENT_CA_FILE` | default trust store | PEM file used to verify the server's certificate. |
 | `EAM_AGENT_INTERVAL_SECONDS` | `60` | From 10 to 240. |
 
+With `--config <file>` the agent reads a JSON file instead and ignores all `EAM_AGENT_*` variables. The rules are the same; unknown keys are refused. Only `apiKey` is required. `logFile` adds a log file next to the console output, at most 3 files of 1 MB.
+
+```json
+{
+  "serverUrl": "https://192.168.56.1:5001",
+  "apiKey": "<raw agent key>",
+  "caFile": "C:\\ProgramData\\EndpointAgent\\ca.pem",
+  "intervalSeconds": 60,
+  "logFile": "C:\\ProgramData\\EndpointAgent\\agent.log"
+}
+```
+
 For development against the local Java app, `scripts\run-agent-dev.ps1 [-Once] [-KeyFile <path>]` reads the key from the Java repository's key file. With `-Collector` it goes through the collector below instead.
 
 Exit codes: `0` success or Ctrl+C, `1` stopped by an error, `2` invalid configuration, `130` Ctrl+C with `--once`.
 
 Run the tests with `pip install -r requirements-dev.txt`, then `python -m pytest`.
+
+### Install the agent on a PC without Python
+
+The package contains Python, so the PC needs neither Python nor internet access. It must reach the collector (see below).
+
+**1. Build**, on the PC with the collector, after the collector's first run:
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+powershell -ExecutionPolicy Bypass -File scripts\build-agent.ps1
+```
+
+This creates `deploy\EndpointAgent\` with `app\`, `install-agent.ps1` and `ca.pem`. The build fails if a private key or the agent key is in it. Copy the folder to the VM or share it, for example as a VirtualBox shared folder.
+
+**2. Copy the key**, on the same PC. This puts the agent key on the clipboard without showing it. The VM needs a shared clipboard (VirtualBox: Devices > Shared Clipboard > Host to Guest).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\copy-agent-key.ps1
+```
+
+**3. Install**, on the VM in an elevated Windows PowerShell. The path can also be a local folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File \\VBOXSVR\<share>\EndpointAgent\install-agent.ps1
+```
+
+The installer takes the key from the clipboard and clears it there, sends one test check-in and shows the agent's messages. Only if that works, it registers the scheduled task `EndpointAgent` (as SYSTEM, at startup), starts it and waits for a check-in in the log. If something fails, it goes back to the state before. Then copy something else on the collector's PC, so the key doesn't stay on its clipboard.
+
+| Folder | Content |
+|---|---|
+| `C:\Program Files\EndpointAgent` | The program. |
+| `C:\ProgramData\EndpointAgent` | `config.json` (with the key), `ca.pem` and `agent.log`. Only SYSTEM and Administrators can open it. |
+
+**Upgrade:** build again and run the same install command. Without a key on the clipboard the installed key stays. `ca.pem` always comes from the package, so this is also how to renew the certificate or, with step 2, change the key. Add `-ServerUrl <url>` every time if the collector isn't at `https://192.168.56.1:5001`.
+
+**Uninstall:** the same command with `-Uninstall` removes the task, the program, the settings, the key and the logs. The endpoint's record on the server stays.
+
+**Problems:** read the log in an elevated PowerShell with `Get-Content C:\ProgramData\EndpointAgent\agent.log -Tail 20`. The agent stops for good if the key is rejected or the certificate can't be verified. The task then tries again up to 10 times, one minute apart, if Windows counts the exit as a failure. After fixing the cause: `Start-ScheduledTask EndpointAgent`.
 
 ## V3 — Collector (in development)
 
@@ -328,11 +378,26 @@ powershell -ExecutionPolicy Bypass -File scripts\run-agent-dev.ps1 -Collector   
 - `make_lab_cert.py` writes `certs\ca.pem`, `certs\server.pem` and `certs\server.key`, valid for 365 days. Copy only `ca.pem` to other agents and set `EAM_AGENT_CA_FILE` to it. The CA's private key is never saved, so renewing (`--force`) creates a new CA and `ca.pem` must be copied again.
 - `run-collector-dev.ps1` creates key A on first use in `collector-agent-key.private.json` and reads key B from the Java repository's key file.
 
-**Firewall:** agents on the lab network need inbound port 5001. Allow only that network, in an elevated PowerShell. If Windows asks whether to allow Python when the collector starts, choose Cancel, because that rule would be much wider:
+**Firewall:** agents on the lab network need inbound port 5001. Allow only that network, in an elevated PowerShell:
 
 ```powershell
 New-NetFirewallRule -DisplayName "Endpoint collector (lab)" -Direction Inbound -Action Allow -Protocol TCP -LocalAddress 192.168.56.1 -LocalPort 5001 -RemoteAddress 192.168.56.0/24
 ```
+
+Windows may also ask whether to allow Python when the collector starts. Both answers create rules for `python.exe` that get in the way:
+
+- **Cancel** creates *block* rules. A block rule overrides every allow rule, so the agents can't connect although the rule above exists.
+- **Allow** creates rules for every port and every address, much wider than the rule above.
+
+So remove the Python rules afterwards. Find them first, in an elevated PowerShell, and check that the list has only rules you want to remove:
+
+```powershell
+$rules = Get-NetFirewallApplicationFilter | Where-Object Program -like '*\python*.exe' | Get-NetFirewallRule | Where-Object Direction -eq 'Inbound'
+$rules | Format-Table DisplayName, Action, Profile, Enabled
+$rules | Remove-NetFirewallRule
+```
+
+Our own rule names no program, so it isn't in that list. If Windows asks again at a later start, repeat this.
 
 | Variable | Default | Notes |
 |---|---|---|

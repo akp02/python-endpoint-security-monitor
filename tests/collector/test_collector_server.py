@@ -240,7 +240,9 @@ def test_busy_port_refuses_to_start(collector, certs, tmp_path, caplog):
 
 def test_missing_hash_warns_loudly(certs, tmp_path, caplog, monkeypatch):
     monkeypatch.setattr(CollectorServer, "serve_forever", lambda self: self.server_close())
-    assert collector_main.main(environ(certs, tmp_path, AGENT_KEY_SHA256="", PORT="50917")) == 0
+    with socket.create_server(("127.0.0.1", 0)) as free:  # a fixed port can be reserved by Windows
+        port = free.getsockname()[1]
+    assert collector_main.main(environ(certs, tmp_path, AGENT_KEY_SHA256="", PORT=str(port))) == 0
     assert "every request will get 401" in caplog.text
 
 

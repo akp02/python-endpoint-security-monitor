@@ -25,3 +25,6 @@ dist/
 /data/
 /certs/
 *.private.json
+
+# V3 agent package (scripts\build-agent.ps1)
+/deploy/
