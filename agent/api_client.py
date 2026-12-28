@@ -60,11 +60,11 @@ class ApiClient:
             if reason:
                 raise ServerNotTrusted(
                     f"The server's certificate could not be verified ({reason}). "
-                    "Check EAM_AGENT_CA_FILE, the host in EAM_AGENT_SERVER_URL and this PC's clock."
+                    "Check the CA file (EAM_AGENT_CA_FILE or caFile), the host in the server URL and this PC's clock."
                 ) from None
             raise ServerUnavailable(type(error).__name__) from None
         except OSError:  # requests raises it when the CA file has disappeared
-            raise ServerNotTrusted("The certificate file (EAM_AGENT_CA_FILE) can't be read.") from None
+            raise ServerNotTrusted("The certificate file (EAM_AGENT_CA_FILE or caFile) can't be read.") from None
         return self._parse(response)
 
     def _parse(self, response):

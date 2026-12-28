@@ -128,7 +128,7 @@ def _registration_id(response):
     if not valid:
         raise AgentStopped(
             f"Unexpected enrollment response (HTTP {response.status}): no valid registrationId. "
-            "Check that EAM_AGENT_SERVER_URL points to the right server."
+            "Check that EAM_AGENT_SERVER_URL or serverUrl points to the right server."
         )
     return value
 
@@ -136,7 +136,7 @@ def _registration_id(response):
 def _stop_if_rejected(response):
     """Problems that retrying can't fix, on enroll and on check-in."""
     if response.status == 401:
-        raise AgentStopped("The server rejected the API key (401). Check EAM_AGENT_API_KEY.")
+        raise AgentStopped("The server rejected the API key (401). Check EAM_AGENT_API_KEY or apiKey.")
     if _is(response, 409, "IDENTITY_MISMATCH"):
         raise AgentStopped(
             "IDENTITY_MISMATCH: this PC's identity contradicts the server's record. "
